@@ -1,4 +1,4 @@
-
+```html
 <!DOCTYPE html>
 <html lang="en" data-theme="code">
 <head>
@@ -1535,7 +1535,7 @@ main { padding: 24px 0 56px; }
 
 <main class="wrap">
   <!-- HOME VIEW -->
-  <section id="view-home" class="view" aria-label="Studio Home">
+  <section id="view-home" class="view active" aria-label="Studio Home">
     <div class="hero-grid">
       <div class="hero-card pixel-frame">
         <div>
@@ -2416,8 +2416,6 @@ main { padding: 24px 0 56px; }
     ideas: DEFAULT_IDEAS
   };
 
-  let state = loadState();
-
   const canUseStorage = (() => {
     try {
       const probe = "__gs_probe__";
@@ -2438,6 +2436,8 @@ main { padding: 24px 0 56px; }
     if (!canUseStorage) return;
     try { localStorage.setItem(key, val); } catch (_) {}
   }
+
+  let state = loadState();
 
   function loadState() {
     try {
@@ -3123,4 +3123,4 @@ main { padding: 24px 0 56px; }
       b.className = "form-btn" + (idx === inspectedFormIdx ? " active" : "");
       b.textContent = fm.name;
       b.addEventListener("click", () => {
-        sfx.click();
+        sfx.cl
