@@ -2996,6 +2996,21 @@ main { padding: 24px 0 56px; }
     navigate(location.hash);
   });
 
+  // Direct click handler so in-app navigation works even when preview iframes block hashchange
+  document.addEventListener("click", (e) => {
+    const link = e.target && e.target.closest ? e.target.closest('a[href^="#/"]') : null;
+    if (!link) return;
+    e.preventDefault();
+    const targetHash = link.getAttribute("href") || "#/home";
+    try {
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, "", targetHash);
+      }
+    } catch (_) {}
+    navigate(targetHash);
+    window.scrollTo(0, 0);
+  });
+
   // Theme & Studio Settings Application
   function applyStudioSettings() {
     document.documentElement.setAttribute("data-theme", state.studio.theme);
@@ -3068,676 +3083,67 @@ main { padding: 24px 0 56px; }
     document.getElementById("rosterStatsBadge").textContent = `Wins: ${wins} | Streak: ${bestStreak} | Sig Finishes: ${sigs} | Unlocked: ${countUnlockedExtras()}/${totalExtrasCount()}`;
   }
 
+  // -------------------------
+  // ROSTER VIEW
+  // -------------------------
+  let rosterList = [];
+
   function renderRoster() {
     renderUnlockStrip();
+
     const grid = document.getElementById("rosterGrid");
-    const list = FIGHTERS.filter(f => rosterFilter === "all" || f.category === rosterFilter);
+    rosterList = FIGHTERS.filter(f => rosterFilter === "all" ? true : f.category === rosterFilter);
+
+    if (!rosterList.some(f => f.id === inspectedFighterId) && rosterList.length) {
+      inspectedFighterId = rosterList[0].id;
+      inspectedFormIdx = 0;
+    }
 
     grid.innerHTML = "";
-    list.forEach(f => {
-      const unlocked = isFighterUnlocked(f);
+    rosterList.forEach(fighter => {
+      const unlocked = isFighterUnlocked(fighter);
       const card = document.createElement("button");
       card.type = "button";
-      card.className = "fighter-card" + (f.id === inspectedFighterId ? " selected" : "") + (!unlocked ? " locked" : "");
-      card.innerHTML = `
-        <canvas width="84" height="96"></canvas>
-        <div class="fighter-card-name">${f.name}</div>
-        <div class="fighter-card-sub">${f.forms.length} forms</div>
-        <span class="chip ${!unlocked ? "chip-warn" : f.category === "boss" ? "chip-danger" : f.category === "unlockable" ? "chip-success" : "chip-accent"}">
-          ${!unlocked ? "Locked" : f.category === "boss" ? "Boss" : f.category === "unlockable" ? "Unlocked" : "Hero"}
-        </span>
-      `;
+      card.className = "fighter-card" + (unlocked ? "" : " locked") + (fighter.id === inspectedFighterId ? " selected" : "");
+      card.setAttribute("aria-label", `${fighter.name}${unlocked ? "" : " (locked)"}`);
+
+      const cv = document.createElement("canvas");
+      cv.width = 84;
+      cv.height = 96;
+      card.appendChild(cv);
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "fighter-card-name";
+      nameEl.textContent = fighter.name;
+      card.appendChild(nameEl);
+
+      const subEl = document.createElement("div");
+      subEl.className = "fighter-card-sub";
+      subEl.textContent = unlocked
+        ? `${fighter.role} - ${fighter.forms.length} form${fighter.forms.length > 1 ? "s" : ""}`
+        : "Locked";
+      card.appendChild(subEl);
+
+      if (fighter.tier) {
+        const tag = document.createElement("span");
+        tag.className = "tier-tag";
+        tag.textContent = fighter.tier;
+        card.appendChild(tag);
+      }
+
       card.addEventListener("click", () => {
         sfx.click();
-        inspectedFighterId = f.id;
-        inspectedFormIdx = Math.min(f.forms.length - 1, f.forms.length - 1);
+        inspectedFighterId = fighter.id;
+        inspectedFormIdx = 0;
         renderRoster();
-      });
-      grid.appendChild(card);
-      const c = card.querySelector("canvas");
-      drawFighterSprite(c, f, f.forms[f.forms.length - 1], 0, !unlocked);
-    });
-
-    renderInspector();
-  }
-
-  function renderInspector() {
-    const f = getFighter(inspectedFighterId);
-    const unlocked = isFighterUnlocked(f);
-    if (inspectedFormIdx >= f.forms.length) inspectedFormIdx = f.forms.length - 1;
-    const form = f.forms[inspectedFormIdx];
-
-    document.getElementById("inspName").textContent = f.name;
-    document.getElementById("inspRole").textContent = `${f.role} — ${form.name}`;
-    const hasPose = (state.stats.winPoseBadges || []).includes(f.id);
-    const tierChip = f.tier ? `<span class="tier-tag">${f.tier}</span>` : "";
-    const poseChip = hasPose ? `<span class="chip chip-warn">Win Pose</span>` : "";
-    document.getElementById("inspBadge").innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"><span class="chip ${!unlocked ? "chip-warn" : "chip-success"}">${!unlocked ? "Locked" : "Ready"}</span>${tierChip}${poseChip}</div>`;
-
-    const ladder = document.getElementById("inspForms");
-    ladder.innerHTML = "";
-    f.forms.forEach((fm, idx) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "form-btn" + (idx === inspectedFormIdx ? " active" : "");
-      b.textContent = fm.name;
-      b.addEventListener("click", () => {
-        sfx.click();
-        inspectedFormIdx = idx;
         renderInspector();
       });
-      ladder.appendChild(b);
+
+      grid.appendChild(card);
     });
 
-    // Stats bars
-    const statsEl = document.getElementById("inspStats");
-    const maxHp = 365, maxKi = 290, maxDmg = 94;
-    statsEl.innerHTML = `
-      <div class="stat-row"><span>HP</span><div class="stat-bar"><div class="stat-fill" style="background:var(--stage-hp);transform:scaleX(${form.hp/maxHp})"></div></div><span>${form.hp}</span></div>
-      <div class="stat-row"><span>KI</span><div class="stat-bar"><div class="stat-fill" style="background:var(--stage-ki);transform:scaleX(${form.ki/maxKi})"></div></div><span>${form.ki}</span></div>
-      <div class="stat-row"><span>DMG</span><div class="stat-bar"><div class="stat-fill" style="background:var(--stage-dmg);transform:scaleX(${form.dmg/maxDmg})"></div></div><span>${form.dmg}</span></div>
-    `;
-
-    document.getElementById("inspSignature").innerHTML = `<strong>Signature:</strong> ${form.sig} <span style="color:var(--stage-muted)">(+${form.sigBonus})</span>`;
-
-    const unlockNote = document.getElementById("inspUnlockNote");
-    if (!unlocked && f.unlockRule) {
-      unlockNote.style.display = "block";
-      unlockNote.textContent = "Unlock: " + f.unlockRule;
-    } else {
-      unlockNote.style.display = "none";
-    }
-
-    drawFighterSprite(document.getElementById("inspectorCanvas"), f, form, globalAnimTick, !unlocked);
-
-    const deployBtn = document.getElementById("btnDeployHero");
-    const bossBtn = document.getElementById("btnChallengeBoss");
-    if (f.category === "boss") {
-      deployBtn.style.display = "none";
-      bossBtn.style.display = unlocked ? "inline-flex" : "none";
-      bossBtn.onclick = () => {
-        if (!unlocked) return;
-        state.selectedBossId = f.id;
-        state.selectedBossFormIdx = inspectedFormIdx;
-        saveState();
-        sfx.click();
-        navigate("clash");
-        toast(f.name + " set as opponent");
-      };
-    } else {
-      deployBtn.style.display = "inline-flex";
-      bossBtn.style.display = "none";
-      deployBtn.disabled = !unlocked;
-      deployBtn.onclick = () => {
-        if (!unlocked) return;
-        state.selectedHeroId = f.id;
-        state.selectedHeroFormIdx = inspectedFormIdx;
-        saveState();
-        sfx.click();
-        navigate("clash");
-        toast(f.name + " (" + form.name + ") deployed");
-      };
-    }
-  }
-
-  // ========== RING DASH (lightweight but playable) ==========
-  let rdRunning = false;
-  let rdScore = 0, rdRings = 0, rdSpeed = 1;
-  let rdPlayerY = 0, rdVy = 0, rdGrounded = true;
-  let rdObstacles = [], rdRingList = [], rdFrame = 0;
-  let rdRaf = null;
-  const GROUND = 280;
-
-  function getActiveSpeedster() {
-    return SPEEDSTERS.find(s => s.id === state.selectedSpeedsterId) || SPEEDSTERS[0];
-  }
-
-  function resizeRunnerCanvas() {
-    const canvas = document.getElementById("runnerCanvas");
-    if (!canvas) return;
-    const wrap = canvas.parentElement;
-    canvas.width = wrap.clientWidth;
-    canvas.height = 360;
-  }
-
-  function renderSpeedsterPicker() {
-    const picker = document.getElementById("speedsterPicker");
-    if (!picker) return;
-    picker.innerHTML = "";
-    SPEEDSTERS.forEach(sp => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "speedster-btn" + (sp.id === state.selectedSpeedsterId ? " active" : "");
-      btn.innerHTML = `<canvas width="44" height="44"></canvas><div class="speedster-meta"><strong>${sp.name}</strong><span>${sp.sub}</span></div>`;
-      btn.addEventListener("click", () => {
-        state.selectedSpeedsterId = sp.id;
-        saveState();
-        sfx.click();
-        renderSpeedsterPicker();
-      });
-      picker.appendChild(btn);
-      drawSpeedsterSprite(btn.querySelector("canvas"), sp, 0, false);
-    });
-  }
-
-  function rdJump() {
-    if (!rdRunning) return;
-    if (rdGrounded) {
-      rdVy = -11;
-      rdGrounded = false;
-      sfx.jump();
-    }
-  }
-
-  function startRingDash() {
-    rdRunning = true;
-    rdScore = 0; rdRings = 0; rdSpeed = 1;
-    rdPlayerY = 0; rdVy = 0; rdGrounded = true;
-    rdObstacles = []; rdRingList = []; rdFrame = 0;
-    document.getElementById("rdOverlay").classList.add("hidden");
-    document.getElementById("rdScore").textContent = "0";
-    document.getElementById("rdRings").textContent = "0";
-    document.getElementById("rdSpeed").textContent = "1.0x";
-    if (rdRaf) cancelAnimationFrame(rdRaf);
-    rdLoop();
-  }
-
-  function endRingDash() {
-    rdRunning = false;
-    if (rdRaf) cancelAnimationFrame(rdRaf);
-    const total = Math.floor(rdScore);
-    if (total > (state.stats.bestDashScore || 0)) {
-      state.stats.bestDashScore = total;
-      saveState();
-      document.getElementById("runnerBestChip").textContent = "Best Score: " + total;
-    }
-    document.getElementById("rdOverlayTitle").textContent = "Run complete!";
-    document.getElementById("rdOverlayDesc").textContent = "Score: " + total + "   Rings: " + rdRings;
-    document.getElementById("rdOverlay").classList.remove("hidden");
-    sfx.hit();
-  }
-
-  function rdLoop() {
-    if (!rdRunning) return;
-    const canvas = document.getElementById("runnerCanvas");
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    const w = canvas.width, h = canvas.height;
-    rdFrame++;
-    const sp = getActiveSpeedster();
-
-    // Physics
-    rdVy += 0.55;
-    rdPlayerY += rdVy;
-    if (rdPlayerY >= 0) { rdPlayerY = 0; rdVy = 0; rdGrounded = true; }
-
-    rdSpeed = Math.min(2.4, 1 + rdScore / 1800) * sp.speedMul;
-    rdScore += rdSpeed * 1.4;
-
-    // Spawn
-    if (rdFrame % Math.max(28, 70 - Math.floor(rdScore / 40)) === 0) {
-      rdObstacles.push({ x: w + 20, w: 28, h: 36 + Math.random() * 30 });
-    }
-    if (rdFrame % 55 === 0) {
-      rdRingList.push({ x: w + 10, y: GROUND - 70 - Math.random() * 90, r: 12 });
-    }
-
-    // Move
-    rdObstacles.forEach(o => o.x -= 5.2 * rdSpeed);
-    rdRingList.forEach(r => r.x -= 5.2 * rdSpeed);
-    rdObstacles = rdObstacles.filter(o => o.x > -50);
-    rdRingList = rdRingList.filter(r => r.x > -30);
-
-    // Collision
-    const px = 70, py = GROUND + rdPlayerY - 48, ps = 42;
-    for (const o of rdObstacles) {
-      if (px + ps - 8 > o.x && px + 8 < o.x + o.w && py + ps - 6 > GROUND - o.h) {
-        endRingDash();
-        return;
-      }
-    }
-    for (const r of rdRingList) {
-      const dx = (px + ps/2) - r.x, dy = (py + ps/2) - r.y;
-      if (dx*dx + dy*dy < (ps/2 + r.r) * (ps/2 + r.r)) {
-        r.x = -100;
-        rdRings++;
-        rdScore += 25;
-        sfx.ring();
-      }
-    }
-
-    // Draw
-    ctx.fillStyle = "#0b0e17";
-    ctx.fillRect(0, 0, w, h);
-    // ground
-    ctx.fillStyle = "#1e293b";
-    ctx.fillRect(0, GROUND, w, h - GROUND);
-    ctx.fillStyle = "#facc15";
-    ctx.fillRect(0, GROUND, w, 3);
-
-    // rings
-    rdRingList.forEach(r => {
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
-      ctx.strokeStyle = "#facc15";
-      ctx.lineWidth = 4;
-      ctx.stroke();
-    });
-
-    // obstacles
-    rdObstacles.forEach(o => {
-      ctx.fillStyle = "#334155";
-      ctx.fillRect(o.x, GROUND - o.h, o.w, o.h);
-      ctx.strokeStyle = "#38bdf8";
-      ctx.strokeRect(o.x, GROUND - o.h, o.w, o.h);
-    });
-
-    // player
-    const tmp = document.createElement("canvas");
-    tmp.width = 64; tmp.height = 64;
-    drawSpeedsterSprite(tmp, sp, rdFrame * 0.25, true);
-    ctx.drawImage(tmp, px - 10, py - 8, 64, 64);
-
-    document.getElementById("rdScore").textContent = String(Math.floor(rdScore));
-    document.getElementById("rdRings").textContent = String(rdRings);
-    document.getElementById("rdSpeed").textContent = rdSpeed.toFixed(1) + "x";
-
-    rdRaf = requestAnimationFrame(rdLoop);
-  }
-
-  // ========== CARD CLASH (simplified playable version) ==========
-  let clash = null;
-
-  function getHeroForm() {
-    const f = getFighter(state.selectedHeroId);
-    return f.forms[Math.min(state.selectedHeroFormIdx, f.forms.length - 1)];
-  }
-  function getBossForm() {
-    const f = getFighter(state.selectedBossId);
-    return f.forms[Math.min(state.selectedBossFormIdx, f.forms.length - 1)];
-  }
-
-  function startClashBattle() {
-    const hero = getFighter(state.selectedHeroId);
-    const boss = getFighter(state.selectedBossId);
-    const hf = getHeroForm();
-    const bf = getBossForm();
-    clash = {
-      heroHp: hf.hp, heroMax: hf.hp, heroKi: Math.floor(hf.ki * 0.45), heroMaxKi: hf.ki,
-      bossHp: bf.hp, bossMax: bf.hp, bossKi: Math.floor(bf.ki * 0.4), bossMaxKi: bf.ki,
-      turn: 1, over: false, log: "Choose a card to attack."
-    };
-    renderClashUI();
-    sfx.click();
-  }
-
-  function renderClashUI() {
-    // Populate selects
-    const heroSel = document.getElementById("selClashHero");
-    const heroFormSel = document.getElementById("selClashHeroForm");
-    const bossSel = document.getElementById("selClashBoss");
-    const bossFormSel = document.getElementById("selClashBossForm");
-    if (!heroSel) return;
-
-    const heroes = FIGHTERS.filter(f => f.category === "hero" || (f.category === "unlockable" && isFighterUnlocked(f)));
-    const bosses = FIGHTERS.filter(f => f.category === "boss" || (f.category === "unlockable" && isFighterUnlocked(f)));
-
-    heroSel.innerHTML = heroes.map(f => `<option value="${f.id}" ${f.id===state.selectedHeroId?"selected":""}>${f.name}</option>`).join("");
-    bossSel.innerHTML = bosses.map(f => `<option value="${f.id}" ${f.id===state.selectedBossId?"selected":""}>${f.name}</option>`).join("");
-
-    const hero = getFighter(state.selectedHeroId);
-    const boss = getFighter(state.selectedBossId);
-    heroFormSel.innerHTML = hero.forms.map((fm,i) => `<option value="${i}" ${i===state.selectedHeroFormIdx?"selected":""}>${fm.name}</option>`).join("");
-    bossFormSel.innerHTML = boss.forms.map((fm,i) => `<option value="${i}" ${i===state.selectedBossFormIdx?"selected":""}>${fm.name}</option>`).join("");
-
-    if (!clash) startClashBattle();
-
-    const hf = getHeroForm();
-    const bf = getBossForm();
-    document.getElementById("arenaHeroName").textContent = hero.name;
-    document.getElementById("arenaHeroForm").textContent = hf.name;
-    document.getElementById("arenaBossName").textContent = boss.name;
-    document.getElementById("arenaBossForm").textContent = bf.name;
-
-    document.getElementById("heroHpText").textContent = `${clash.heroHp} / ${clash.heroMax}`;
-    document.getElementById("heroKiText").textContent = `${clash.heroKi} / ${clash.heroMaxKi}`;
-    document.getElementById("bossHpText").textContent = `${clash.bossHp} / ${clash.bossMax}`;
-    document.getElementById("bossKiText").textContent = `${clash.bossKi} / ${clash.bossMaxKi}`;
-    document.getElementById("heroHpFill").style.transform = `scaleX(${clash.heroHp/clash.heroMax})`;
-    document.getElementById("heroKiFill").style.transform = `scaleX(${clash.heroKi/clash.heroMaxKi})`;
-    document.getElementById("bossHpFill").style.transform = `scaleX(${clash.bossHp/clash.bossMax})`;
-    document.getElementById("bossKiFill").style.transform = `scaleX(${clash.bossKi/clash.bossMaxKi})`;
-
-    document.getElementById("clashTurn").textContent = clash.turn;
-    document.getElementById("clashLogText").textContent = clash.log;
-    document.getElementById("clashRecordChip").textContent = `Wins: ${state.stats.clashWins} | Bosses Cleared: ${(state.stats.defeatedBosses||[]).length} / 4`;
-
-    drawFighterSprite(document.getElementById("clashHeroCanvas"), hero, hf, globalAnimTick, false);
-    drawFighterSprite(document.getElementById("clashBossCanvas"), boss, bf, globalAnimTick, false);
-
-    // Simple hand of 4 cards
-    const hand = document.getElementById("clashHand");
-    const cards = [
-      { name: "Strike", cost: 0, dmg: Math.floor(hf.dmg * 0.7), desc: "Basic attack" },
-      { name: "Ki Blast", cost: 2, dmg: Math.floor(hf.dmg * 1.1), desc: "Energy attack" },
-      { name: "Heavy", cost: 3, dmg: Math.floor(hf.dmg * 1.4), desc: "Powerful blow" },
-      { name: hf.sig, cost: 4, dmg: hf.dmg + hf.sigBonus, desc: "Signature Finish", signature: true }
-    ];
-    hand.innerHTML = "";
-    cards.forEach(c => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "clash-card" + (c.signature ? " signature" : "");
-      btn.disabled = clash.over || c.cost > clash.heroKi;
-      btn.innerHTML = `<div class="clash-card-head"><span class="clash-card-title">${c.name}</span><span class="clash-card-cost">${c.cost} Ki</span></div><div class="clash-card-desc">${c.desc}</div><div style="font-family:var(--font-mono);font-size:0.82rem;margin-top:4px;">${c.dmg} DMG</div>`;
-      btn.addEventListener("click", () => playClashCard(c));
-      hand.appendChild(btn);
-    });
-  }
-
-  function playClashCard(card) {
-    if (!clash || clash.over || card.cost > clash.heroKi) return;
-    clash.heroKi -= card.cost;
-    const dmg = card.dmg;
-    clash.bossHp = Math.max(0, clash.bossHp - dmg);
-    clash.log = `You used ${card.name} for ${dmg} damage!`;
-    sfx.blast();
-
-    if (clash.bossHp <= 0) {
-      clash.over = true;
-      clash.log = `Victory! ${getFighter(state.selectedHeroId).name} wins!`;
-      state.stats.clashWins = (state.stats.clashWins || 0) + 1;
-      state.stats.winStreak = (state.stats.winStreak || 0) + 1;
-      state.stats.bestStreak = Math.max(state.stats.bestStreak || 0, state.stats.winStreak);
-      if (card.signature) {
-        state.stats.signatureFinishes = (state.stats.signatureFinishes || 0) + 1;
-        if (!(state.stats.winPoseBadges || []).includes(state.selectedHeroId)) {
-          state.stats.winPoseBadges = state.stats.winPoseBadges || [];
-          state.stats.winPoseBadges.push(state.selectedHeroId);
-        }
-      }
-      const bossId = state.selectedBossId;
-      if (MAIN_BOSS_IDS.includes(bossId) && !(state.stats.defeatedBosses || []).includes(bossId)) {
-        state.stats.defeatedBosses = state.stats.defeatedBosses || [];
-        state.stats.defeatedBosses.push(bossId);
-      }
-      // also track unlockable bosses
-      if (!(state.stats.defeatedBosses || []).includes(bossId)) {
-        state.stats.defeatedBosses = state.stats.defeatedBosses || [];
-        state.stats.defeatedBosses.push(bossId);
-      }
-      saveState();
-      sfx.win();
-      document.getElementById("winPoseOverlay").classList.add("open");
-      const hero = getFighter(state.selectedHeroId);
-      drawFighterSprite(document.getElementById("winPoseCanvas"), hero, getHeroForm(), 0, false);
-      document.getElementById("winPoseSub").textContent = card.signature ? "Signature Finish!" : "Victory!";
-    } else {
-      // simple boss counter
-      setTimeout(() => {
-        if (clash.over) return;
-        const bf = getBossForm();
-        const bdmg = Math.floor(bf.dmg * (0.6 + Math.random() * 0.5));
-        clash.heroHp = Math.max(0, clash.heroHp - bdmg);
-        clash.heroKi = Math.min(clash.heroMaxKi, clash.heroKi + 2);
-        clash.turn++;
-        clash.log = `Enemy hit you for ${bdmg}. You gained +2 Ki.`;
-        sfx.hit();
-        if (clash.heroHp <= 0) {
-          clash.over = true;
-          clash.log = "Defeat... try a stronger form or different fighter.";
-          state.stats.winStreak = 0;
-          saveState();
-        }
-        renderClashUI();
-      }, 480);
-    }
-    renderClashUI();
-  }
-
-  // ========== IDEAS ==========
-  function renderIdeas() {
-    const grid = document.getElementById("ideaGrid");
-    if (!grid) return;
-    const filter = document.querySelector(".idea-filter.active")?.dataset.ideaFilter || "All";
-    const list = filter === "All" ? state.ideas : state.ideas.filter(i => i.tag === filter);
-    grid.innerHTML = list.map(idea => `
-      <article class="idea-card">
-        <div>
-          <h3>${idea.title}</h3>
-          <p>${idea.note || ""}</p>
-        </div>
-        <div class="idea-foot">
-          <span class="chip chip-accent">${idea.tag}</span>
-          <button type="button" class="btn btn-ghost btn-sm" data-del-idea="${idea.id}">Remove</button>
-        </div>
-      </article>
-    `).join("") || `<div class="panel-note">No ideas yet. Add one above.</div>`;
-
-    grid.querySelectorAll("[data-del-idea]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        state.ideas = state.ideas.filter(i => i.id !== btn.dataset.delIdea);
-        saveState();
-        renderIdeas();
-        toast("Idea removed");
-      });
-    });
-  }
-
-  // ========== GLOBAL ANIMATION TICK ==========
-  let globalAnimTick = 0;
-  function animLoop() {
-    globalAnimTick++;
-    if (currentRoute === "home") {
-      const hero = getFighter(state.selectedHeroId);
-      const form = hero.forms[Math.min(state.selectedHeroFormIdx, hero.forms.length - 1)];
-      drawFighterSprite(document.getElementById("homeActiveCanvas"), hero, form, globalAnimTick, false);
-    }
-    if (currentRoute === "roster") {
-      const f = getFighter(inspectedFighterId);
-      const form = f.forms[Math.min(inspectedFormIdx, f.forms.length - 1)];
-      drawFighterSprite(document.getElementById("inspectorCanvas"), f, form, globalAnimTick, !isFighterUnlocked(f));
-    }
-    if (currentRoute === "clash" && clash) {
-      const hero = getFighter(state.selectedHeroId);
-      const boss = getFighter(state.selectedBossId);
-      drawFighterSprite(document.getElementById("clashHeroCanvas"), hero, getHeroForm(), globalAnimTick, false);
-      drawFighterSprite(document.getElementById("clashBossCanvas"), boss, getBossForm(), globalAnimTick, false);
-    }
-    requestAnimationFrame(animLoop);
-  }
-
-  // ========== EVENT WIRING ==========
-  function wireEvents() {
-    // Theme pills
-    document.querySelectorAll("[data-theme-pick]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        state.studio.theme = btn.dataset.themePick;
-        saveState();
-        applyStudioSettings();
-        sfx.click();
-      });
-    });
-
-    // Mobile menu
-    document.getElementById("btnMobileMenu")?.addEventListener("click", () => {
-      document.getElementById("mobileNav").classList.toggle("open");
-    });
-
-    // Mute
-    document.getElementById("btnMute")?.addEventListener("click", () => {
-      state.studio.sound = !state.studio.sound;
-      saveState();
-      applyStudioSettings();
-    });
-
-    // Edit Studio modal
-    const modal = document.getElementById("editStudioModal");
-    document.getElementById("btnEditStudio")?.addEventListener("click", () => {
-      document.getElementById("inpStudioName").value = state.studio.name;
-      document.getElementById("inpStudioSub").value = state.studio.sub;
-      document.getElementById("inpHeroHeadline").value = state.studio.headline;
-      document.getElementById("inpHeroTagline").value = state.studio.tagline;
-      document.getElementById("chkPixelBorders").checked = state.studio.pixelBorders;
-      document.getElementById("chkSound").checked = state.studio.sound;
-      document.getElementById("chkPortfolioNote").checked = state.studio.portfolioNote !== false;
-      modal.classList.add("open");
-    });
-    document.getElementById("btnCloseModal")?.addEventListener("click", () => modal.classList.remove("open"));
-    document.getElementById("btnCancelModal")?.addEventListener("click", () => modal.classList.remove("open"));
-    document.getElementById("editStudioForm")?.addEventListener("submit", (e) => {
-      e.preventDefault();
-      state.studio.name = document.getElementById("inpStudioName").value.trim() || "Game Studio";
-      state.studio.sub = document.getElementById("inpStudioSub").value.trim();
-      state.studio.headline = document.getElementById("inpHeroHeadline").value.trim();
-      state.studio.tagline = document.getElementById("inpHeroTagline").value.trim();
-      state.studio.pixelBorders = document.getElementById("chkPixelBorders").checked;
-      state.studio.sound = document.getElementById("chkSound").checked;
-      state.studio.portfolioNote = document.getElementById("chkPortfolioNote").checked;
-      saveState();
-      applyStudioSettings();
-      modal.classList.remove("open");
-      toast("Studio saved");
-    });
-    document.getElementById("btnResetProgress")?.addEventListener("click", () => {
-      if (confirm("Reset all unlock progress, wins, and streaks?")) {
-        state.stats = JSON.parse(JSON.stringify(DEFAULT_STATE.stats));
-        saveState();
-        toast("Progress reset");
-        if (currentRoute === "roster") renderRoster();
-        if (currentRoute === "clash") renderClashUI();
-      }
-    });
-
-    // Roster tabs
-    document.querySelectorAll("[data-roster-tab]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("[data-roster-tab]").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        rosterFilter = btn.dataset.rosterTab;
-        renderRoster();
-        sfx.click();
-      });
-    });
-
-    // Ring Dash controls
-    document.getElementById("btnRdStart")?.addEventListener("click", startRingDash);
-    document.getElementById("btnRdOverlayStart")?.addEventListener("click", startRingDash);
-    document.getElementById("btnRdPause")?.addEventListener("click", () => {
-      if (rdRunning) { rdRunning = false; if (rdRaf) cancelAnimationFrame(rdRaf); }
-    });
-    document.getElementById("btnTouchJump")?.addEventListener("click", rdJump);
-    document.getElementById("btnRdFullscreen")?.addEventListener("click", () => {
-      const shell = document.getElementById("runnerShell");
-      if (shell.requestFullscreen) shell.requestFullscreen();
-    });
-    window.addEventListener("keydown", (e) => {
-      if (currentRoute !== "ring-dash") return;
-      if (e.code === "Space" || e.code === "ArrowUp") { e.preventDefault(); rdJump(); }
-    });
-
-    // Clash
-    document.getElementById("btnClashReset")?.addEventListener("click", startClashBattle);
-    document.getElementById("btnClashChargeEnd")?.addEventListener("click", () => {
-      if (!clash || clash.over) return;
-      clash.heroKi = Math.min(clash.heroMaxKi, clash.heroKi + 2);
-      clash.turn++;
-      clash.log = "You charged +2 Ki.";
-      sfx.charge();
-      // boss still acts
-      setTimeout(() => {
-        if (clash.over) return;
-        const bf = getBossForm();
-        const bdmg = Math.floor(bf.dmg * 0.55);
-        clash.heroHp = Math.max(0, clash.heroHp - bdmg);
-        clash.log = `Enemy hit for ${bdmg}.`;
-        if (clash.heroHp <= 0) { clash.over = true; clash.log = "Defeat..."; state.stats.winStreak = 0; saveState(); }
-        renderClashUI();
-      }, 400);
-      renderClashUI();
-    });
-    document.getElementById("btnCloseWinPose")?.addEventListener("click", () => {
-      document.getElementById("winPoseOverlay").classList.remove("open");
-    });
-    document.getElementById("selClashHero")?.addEventListener("change", (e) => {
-      state.selectedHeroId = e.target.value;
-      state.selectedHeroFormIdx = 0;
-      saveState();
-      startClashBattle();
-    });
-    document.getElementById("selClashHeroForm")?.addEventListener("change", (e) => {
-      state.selectedHeroFormIdx = Number(e.target.value);
-      saveState();
-      startClashBattle();
-    });
-    document.getElementById("selClashBoss")?.addEventListener("change", (e) => {
-      state.selectedBossId = e.target.value;
-      state.selectedBossFormIdx = 0;
-      saveState();
-      startClashBattle();
-    });
-    document.getElementById("selClashBossForm")?.addEventListener("change", (e) => {
-      state.selectedBossFormIdx = Number(e.target.value);
-      saveState();
-      startClashBattle();
-    });
-
-    // Ideas
-    document.getElementById("ideaForm")?.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const title = document.getElementById("ideaTitle").value.trim();
-      const tag = document.getElementById("ideaTag").value;
-      const note = document.getElementById("ideaNote").value.trim();
-      if (!title) return;
-      state.ideas.unshift({ id: "idea-" + Date.now(), title, tag, note, status: "Idea" });
-      saveState();
-      document.getElementById("ideaForm").reset();
-      renderIdeas();
-      toast("Idea added");
-    });
-    document.querySelectorAll(".idea-filter").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".idea-filter").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        renderIdeas();
-      });
-    });
-    document.getElementById("btnExportIdeas")?.addEventListener("click", () => {
-      const blob = new Blob([JSON.stringify(state.ideas, null, 2)], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "game-studio-ideas.json";
-      a.click();
-    });
-    document.getElementById("inputImportIdeas")?.addEventListener("change", (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const data = JSON.parse(reader.result);
-          if (Array.isArray(data)) {
-            state.ideas = data;
-            saveState();
-            renderIdeas();
-            toast("Ideas imported");
-          }
-        } catch (_) { toast("Invalid JSON"); }
-      };
-      reader.readAsText(file);
-    });
-  }
-
-  // ========== BOOT ==========
-  applyStudioSettings();
-  wireEvents();
-  navigate(location.hash || "#/home");
-  document.getElementById("runnerBestChip").textContent = "Best Score: " + (state.stats.bestDashScore || 0);
-  animLoop();
-  window.addEventListener("resize", () => {
-    if (currentRoute === "ring-dash") resizeRunnerCanvas();
-  });
-})();
-</script>
-</body>
-</html>
+    requestAnimationFrame(() => {
+      grid.querySelectorAll(".fighter-card canvas").forEach((cv, i) => {
+        const f = rosterList[i];
+        if (!f) return;
+        const unlocked = isF
