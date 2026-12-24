@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="en" data-theme="code">
 <head>
@@ -1514,7 +1515,7 @@ main { padding: 24px 0 56px; }
       <a class="nav-btn" data-route="roster" href="#/roster">Fighters &amp; Forms</a>
       <a class="nav-btn" data-route="ring-dash" href="#/ring-dash">Ring Dash</a>
       <a class="nav-btn" data-route="clash" href="#/clash">Card Clash</a>
-      <a class="nav-btn" data-route="ideas" href="#/ideas">Idea Board</a>
+      <a class="nav-btn" data-route="ideas" href="#/ideas">Builds &amp; Ideas</a>
     </nav>
 
     <div class="header-actions">
@@ -1528,7 +1529,7 @@ main { padding: 24px 0 56px; }
     <a class="nav-btn" data-route="roster" href="#/roster">Fighters &amp; Forms</a>
     <a class="nav-btn" data-route="ring-dash" href="#/ring-dash">Ring Dash</a>
     <a class="nav-btn" data-route="clash" href="#/clash">Card Clash</a>
-    <a class="nav-btn" data-route="ideas" href="#/ideas">Idea Board</a>
+    <a class="nav-btn" data-route="ideas" href="#/ideas">Builds &amp; Ideas</a>
   </div>
 </header>
 
@@ -1584,7 +1585,7 @@ main { padding: 24px 0 56px; }
         <div class="logo-tiles">
           <a class="logo-tile" href="#/ideas">
             <div class="logo-tile-icon" style="background:#0f766e;">C</div>
-            <span>Code.org Ideas</span>
+            <span>Code.org Builds</span>
           </a>
           <a class="logo-tile" href="#/ideas">
             <div class="logo-tile-icon" style="background:#b45309;">BZ</div>
@@ -1846,12 +1847,12 @@ main { padding: 24px 0 56px; }
     </div>
   </section>
 
-  <!-- IDEA BOARD VIEW -->
-  <section id="view-ideas" class="view" aria-label="Game Idea Board">
+  <!-- IDEA BOARD & CODE.ORG BUILDS VIEW -->
+  <section id="view-ideas" class="view" aria-label="Code.org Builds and Idea Board">
     <div class="section-top">
       <div>
-        <h1>Idea Board</h1>
-        <p>Capture game levels, boss ideas, and sprite upgrades offline. Export a JSON backup anytime or import one on another laptop.</p>
+        <h1>Code.org Builds &amp; Idea Board</h1>
+        <p>Add links to the games he builds on Code.org, preview them inline when online, and save ideas offline with JSON backups.</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" class="btn btn-secondary btn-sm" id="btnExportIdeas">Export JSON</button>
@@ -1863,6 +1864,32 @@ main { padding: 24px 0 56px; }
     </div>
 
     <div class="panel" style="margin-bottom:20px;">
+      <div class="panel-head">
+        <h2>Add a Code.org Game Build</h2>
+        <span class="panel-note">Paste a Share link from studio.code.org</span>
+      </div>
+      <form class="idea-form" id="buildForm" style="margin-bottom:14px;">
+        <input class="input" id="buildTitle" type="text" placeholder="Build title (e.g., Sonic Jump Test v1)" required maxlength="80">
+        <select class="select" id="buildType" aria-label="Code.org project type">
+          <option value="Game Lab">Game Lab</option>
+          <option value="Sprite Lab">Sprite Lab</option>
+          <option value="App Lab">App Lab</option>
+          <option value="Play Lab">Play Lab</option>
+          <option value="Dance Party">Dance Party</option>
+          <option value="Web Lab">Web Lab</option>
+        </select>
+        <button type="submit" class="btn btn-primary">Add Build</button>
+        <input class="input" id="buildUrl" type="url" placeholder="https://studio.code.org/projects/gamelab/..." style="grid-column:1 / -1;" required>
+        <textarea class="textarea" id="buildNote" placeholder="What works in this version? What should we add next?" style="grid-column:1 / -1;min-height:60px;" maxlength="280"></textarea>
+      </form>
+      <div class="idea-grid" id="buildGrid"></div>
+    </div>
+
+    <div class="panel" style="margin-bottom:20px;">
+      <div class="panel-head">
+        <h2>Quick Game Ideas</h2>
+        <span class="panel-note">Saved offline in this browser</span>
+      </div>
       <form class="idea-form" id="ideaForm">
         <input class="input" id="ideaTitle" type="text" placeholder="Idea title (e.g., Hyper Dash Boss Stage)" required maxlength="80">
         <select class="select" id="ideaTag">
@@ -2412,7 +2439,8 @@ main { padding: 24px 0 56px; }
       bestStreak: 0,
       winPoseBadges: []
     },
-    ideas: DEFAULT_IDEAS
+    ideas: DEFAULT_IDEAS,
+    builds: []
   };
 
   const canUseStorage = (() => {
@@ -2456,7 +2484,8 @@ main { padding: 24px 0 56px; }
           winStreak: Number(parsed.stats && parsed.stats.winStreak) || 0,
           bestStreak: Number(parsed.stats && parsed.stats.bestStreak) || 0
         },
-        ideas: Array.isArray(parsed.ideas) ? parsed.ideas : DEFAULT_IDEAS
+        ideas: Array.isArray(parsed.ideas) ? parsed.ideas : DEFAULT_IDEAS,
+        builds: Array.isArray(parsed.builds) ? parsed.builds : []
       };
     } catch (_) {
       return JSON.parse(JSON.stringify(DEFAULT_STATE));
@@ -2989,7 +3018,7 @@ main { padding: 24px 0 56px; }
     if (currentRoute === "roster") renderRoster();
     if (currentRoute === "ring-dash") { resizeRunnerCanvas(); renderSpeedsterPicker(); }
     if (currentRoute === "clash") renderClashUI();
-    if (currentRoute === "ideas") renderIdeas();
+    if (currentRoute === "ideas") { renderBuilds(); renderIdeas(); }
   }
 
   window.addEventListener("hashchange", () => {
@@ -3095,55 +3124,4 @@ main { padding: 24px 0 56px; }
     rosterList = FIGHTERS.filter(f => rosterFilter === "all" ? true : f.category === rosterFilter);
 
     if (!rosterList.some(f => f.id === inspectedFighterId) && rosterList.length) {
-      inspectedFighterId = rosterList[0].id;
-      inspectedFormIdx = 0;
-    }
-
-    grid.innerHTML = "";
-    rosterList.forEach(fighter => {
-      const unlocked = isFighterUnlocked(fighter);
-      const card = document.createElement("button");
-      card.type = "button";
-      card.className = "fighter-card" + (unlocked ? "" : " locked") + (fighter.id === inspectedFighterId ? " selected" : "");
-      card.setAttribute("aria-label", `${fighter.name}${unlocked ? "" : " (locked)"}`);
-
-      const cv = document.createElement("canvas");
-      cv.width = 84;
-      cv.height = 96;
-      card.appendChild(cv);
-
-      const nameEl = document.createElement("div");
-      nameEl.className = "fighter-card-name";
-      nameEl.textContent = fighter.name;
-      card.appendChild(nameEl);
-
-      const subEl = document.createElement("div");
-      subEl.className = "fighter-card-sub";
-      subEl.textContent = unlocked
-        ? `${fighter.role} - ${fighter.forms.length} form${fighter.forms.length > 1 ? "s" : ""}`
-        : "Locked";
-      card.appendChild(subEl);
-
-      if (fighter.tier) {
-        const tag = document.createElement("span");
-        tag.className = "tier-tag";
-        tag.textContent = fighter.tier;
-        card.appendChild(tag);
-      }
-
-      card.addEventListener("click", () => {
-        sfx.click();
-        inspectedFighterId = fighter.id;
-        inspectedFormIdx = 0;
-        renderRoster();
-        renderInspector();
-      });
-
-      grid.appendChild(card);
-    });
-
-    requestAnimationFrame(() => {
-      grid.querySelectorAll(".fighter-card canvas").forEach((cv, i) => {
-        const f = rosterList[i];
-        if (!f) return;
-        const unlocked = isF
+      inspectedFighterId
