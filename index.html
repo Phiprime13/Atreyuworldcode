@@ -3124,3 +3124,16 @@ main { padding: 24px 0 56px; }
 
     if (!rosterList.some(f => f.id === inspectedFighterId) && rosterList.length) {
       inspectedFighterId
+init();
+
+  // Force correct view on load (fixes GitHub Pages hash routing)
+  setTimeout(() => {
+    const hash = location.hash || "#/home";
+    document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+    const id = hash.replace("#/", "view-").replace("#", "view-");
+    const target = document.getElementById(id === "view" ? "view-home" : id) || document.getElementById("view-home");
+    if (target) target.classList.add("active");
+    document.querySelectorAll(".nav-btn").forEach(b => {
+      b.classList.toggle("active", b.getAttribute("href") === hash);
+    });
+  }, 100);
